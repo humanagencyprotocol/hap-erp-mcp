@@ -93,7 +93,7 @@ These extend `docs/contract.md`; nothing there changes.
   "vies": {                           // last stored check, null when never checked
     "status": "valid" | "invalid" | "not_checked" | "not_applicable",
     "reason": "string" | null,        // e.g. "VIES unreachable (timeout after 8 s)"
-    "checked_at": "ISO datetime" | null,
+    "checked_at": "YYYY-MM-DD" | null, // date of the check, company file timezone (older rows: ISO datetime)
     "request_id": "string" | null,    // VIES consultation number (qualified check)
     "name": "string" | null,          // as VIES returned it — display only, never copied into the record
     "address": "string" | null
@@ -157,7 +157,7 @@ execution always refuses even when the card showed `valid` or `not checked`.
   "uid": "ATU12345678",                 // normalised
   "format": "ok" | "wrong_prefix" | "wrong_pattern" | "not_applicable",
   "vies": { "status": "valid" | "invalid" | "not_checked" | "not_applicable",
-            "reason": "string" | null, "checked_at": "ISO" | null, "request_id": "string" | null,
+            "reason": "string" | null, "checked_at": "YYYY-MM-DD" | null, "request_id": "string" | null,
             "name": "string" | null, "address": "string" | null },
   "duplicate": false,                   // R10, so the card can show it before execution refuses
   "duplicate_of": "customer id" | null

@@ -28,6 +28,7 @@ import {
   notApplicable, notChecked, viesClientFromEnv, PREVIEW_VIES_TIMEOUT_MS, type ViesClient, type ViesResult,
 } from "../vies.js";
 import { inTransaction, locked, withLocalLock } from "../write-lock.js";
+import { todayInTimezone } from "../date.js";
 
 /** LocalCtx plus the VIES client (dispatch passes one built from env; tests inject a stub). */
 export type CustomerCtx = LocalCtx & { vies?: ViesClient; now?: () => Date };
@@ -313,14 +314,27 @@ function viesClient(ctx: CustomerCtx): ViesClient {
   return ctx.vies ?? viesClientFromEnv(process.env);
 }
 
+/**
+ * The VIES check is recorded by its calendar date in the business's own
+ * timezone (the company file's `timezone`, see ../date.ts), not by the UTC
+ * instant the client stamps: a check at 00:30 in the business's day is
+ * dated that day, not the day before. A value that is already a date stays.
+ */
+function onBusinessDay(ctx: CustomerCtx, v: ViesResult): ViesResult {
+  if (v.checked_at === null || /^\d{4}-\d{2}-\d{2}$/.test(v.checked_at)) return v;
+  const at = new Date(v.checked_at);
+  if (Number.isNaN(at.getTime())) return v;
+  return { ...v, checked_at: todayInTimezone(ctx.company.timezone, at) };
+}
+
 /** One VIES query for an already format-checked VAT ID. Non-VIES countries → not_applicable, no call. */
 async function runVies(ctx: CustomerCtx, country: string, uid: string, timeoutMs?: number): Promise<ViesResult> {
   if (!isViesCountry(country)) return notApplicable();
   const check = checkVatIdFormat(country, uid);
-  if (check.format !== "ok") return notChecked("VAT ID format is wrong — not sent to VIES", ctx.now?.() ?? new Date());
-  return viesClient(ctx).check({
+  if (check.format !== "ok") return onBusinessDay(ctx, notChecked("VAT ID format is wrong — not sent to VIES", ctx.now?.() ?? new Date()));
+  return onBusinessDay(ctx, await viesClient(ctx).check({
     countryCode: check.prefix!, vatNumber: check.number!, requester: normaliseVatId(ctx.company.uid), timeoutMs,
-  });
+  }));
 }
 
 function refuseIfViesInvalid(uid: string, vies: ViesResult): void {
@@ -514,7 +528,7 @@ async function vatCheck(db: Db, ctx: CustomerCtx, country: string, rawUid: strin
       ? await runVies(ctx, country, check.uid, PREVIEW_VIES_TIMEOUT_MS)
       : check.format === "not_applicable"
         ? notApplicable()
-        : notChecked("VAT ID format is wrong — not sent to VIES", ctx.now?.() ?? new Date());
+        : onBusinessDay(ctx, notChecked("VAT ID format is wrong — not sent to VIES", ctx.now?.() ?? new Date()));
   const owner = await withLocalLock(() => uidOwner(db, check.uid, exceptId)); // VIES above ran without the lock
   return { uid: check.uid, format: check.format, vies, duplicate: owner !== null, duplicate_of: owner };
 }

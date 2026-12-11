@@ -136,7 +136,7 @@ const VIES_RESULT_SCHEMA = {
   properties: {
     status: { type: "string", title: "Status" },
     reason: { ...NULLABLE_STRING, title: "Reason" },
-    checked_at: { ...NULLABLE_STRING, title: "Checked at" },
+    checked_at: { ...NULLABLE_STRING, title: "Checked at", description: "Date of the check (YYYY-MM-DD) in the company's own timezone." },
     request_id: { ...NULLABLE_STRING, title: "VIES request id" },
     name: { ...NULLABLE_STRING, title: "Name at VIES" },
     address: { ...NULLABLE_STRING, title: "Address at VIES" },
