@@ -22,6 +22,7 @@ import { renderInvoiceDocument } from "../live/local/pdf-render.js";
 import { resolveTemplate, requireDocumentSupported, type InvoiceTemplate } from "../live/local/template.js";
 import { sha256 } from "../live/local/archive.js";
 import type { LiveCompany } from "../live/local/company-file.js";
+import { DEFAULT_TIMEZONE } from "../live/local/date.js";
 import { representativeVatRate } from "../live/local/tools/invoices.js";
 import { requireInvoiceRow, type CreditNoteRow, type InvoiceRow } from "./invoices.js";
 import type { Customer } from "./customers.js";
@@ -42,7 +43,7 @@ export const DEFAULT_SIM_COMPANY: Omit<LiveCompany, "name"> = {
   bank: { name: "Musterbank", iban: "AT00 0000 0000 0000 0000", bic: "MUSTATWW" },
   default_payment_term_days: 14,
   vat_mode: "normal",
-  timezone: "Europe/Vienna",
+  timezone: DEFAULT_TIMEZONE,
 };
 
 const FALLBACK_COMPANY_NAME = "Musterfirma GmbH";
