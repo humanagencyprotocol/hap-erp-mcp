@@ -16,6 +16,8 @@ import type { OrderRow } from "./orders.js";
 import { requireCustomer } from "./customers.js";
 import { loadQuoteLines } from "./quotes.js";
 import { validateDocumentDate, documentDateToUTCDate } from "../date.js";
+import { todayInTimezone } from "../live/local/date.js";
+import { DEFAULT_SIM_COMPANY } from "./documents.js";
 import {
   computeLineTotals,
   valuesMatch,
@@ -126,11 +128,16 @@ async function deriveLinesFromOrder(db: Db, order: OrderRow): Promise<InvoiceLin
  * `document_date` is optional here (unlike live mode's "local" adapter,
  * where it is required and checked against "today" — see
  * live/local/date.ts): the simulation has no real calendar-date law to
- * enforce. If given, it is used as the issue date instead of "now"; if
- * omitted, behavior is unchanged from before this field existed.
+ * enforce. If given, it is the issue date; if omitted, the issue date is
+ * today in the simulated company's timezone (DEFAULT_SIM_COMPANY, the same
+ * company the documents print) — not the UTC day, not the process's own
+ * timezone. Either way the date is held as UTC midnight of that calendar day,
+ * as Local holds it, so its year (`getUTCFullYear`) and printed day agree.
  */
-function resolveIssuedAt(documentDate: unknown): Date {
-  if (documentDate === undefined || documentDate === null) return new Date();
+function resolveIssuedAt(documentDate: unknown, now: Date = new Date()): Date {
+  if (documentDate === undefined || documentDate === null) {
+    return documentDateToUTCDate(todayInTimezone(DEFAULT_SIM_COMPANY.timezone, now));
+  }
   return documentDateToUTCDate(validateDocumentDate(documentDate));
 }
 
@@ -218,7 +225,7 @@ export async function create_invoice(db: Db, args: Record<string, any>) {
 
   const issuedAt = resolveIssuedAt(args.document_date);
   const id = uuidv4();
-  const year = issuedAt.getFullYear();
+  const year = issuedAt.getUTCFullYear();
   const number = await nextNumberForYear(db, "invoices", "INV", year);
   const dueDate = new Date(issuedAt.getTime() + paymentTermDays * 24 * 60 * 60 * 1000);
 
@@ -284,7 +291,7 @@ export async function create_credit_note(db: Db, args: Record<string, any>) {
 
   const issuedAtDate = resolveIssuedAt(args.document_date);
   const id = uuidv4();
-  const year = issuedAtDate.getFullYear();
+  const year = issuedAtDate.getUTCFullYear();
   const number = await nextNumberForYear(db, "credit_notes", "CN", year);
   const issuedAt = issuedAtDate.toISOString();
 
@@ -330,7 +337,7 @@ export async function list_invoices(db: Db, args: Record<string, any>) {
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
   params.push(limit);
 
-  return db.all<InvoiceRow>(`SELECT * FROM invoices ${where} ORDER BY issued_at DESC LIMIT ?`, params);
+  return db.all<InvoiceRow>(`SELECT * FROM invoices ${where} ORDER BY issued_at DESC, number DESC LIMIT ?`, params);
 }
 
 export async function get_credit_note(db: Db, args: Record<string, any>) {
@@ -355,5 +362,5 @@ export async function list_credit_notes(db: Db, args: Record<string, any>) {
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
   params.push(limit);
 
-  return db.all<CreditNoteRow>(`SELECT * FROM credit_notes ${where} ORDER BY issued_at DESC LIMIT ?`, params);
+  return db.all<CreditNoteRow>(`SELECT * FROM credit_notes ${where} ORDER BY issued_at DESC, number DESC LIMIT ?`, params);
 }

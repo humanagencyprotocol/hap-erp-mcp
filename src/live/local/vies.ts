@@ -33,6 +33,7 @@ export type ViesStatus = "valid" | "invalid" | "not_checked" | "not_applicable";
 export interface ViesResult {
   status: ViesStatus;
   reason: string | null;
+  /** The client stamps the ISO instant; the customer tools record it as a date in the company timezone (tools/customers.ts). */
   checked_at: string | null;
   request_id: string | null;
   name: string | null;

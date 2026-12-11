@@ -3,7 +3,7 @@
  * stub server on 127.0.0.1 (ERP_VIES_URL) — no network. The tool-level tests
  * inject a client directly.
  */
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
 import type { Db } from "../../src/db.js";
@@ -12,7 +12,7 @@ import {
   httpViesClient, viesClientFromEnv, mapViesResponse, type ViesClient, type ViesResult,
 } from "../../src/live/local/vies.js";
 import { create_customer, update_customer_tax_data, get_customer, find_customers, check_vat_id } from "../../src/live/local/tools/customers.js";
-import { freshLocalCtx, cleanupDataDir, stubVies, withVies } from "./fixtures.js";
+import { freshLocalCtx, cleanupDataDir, stubVies, withVies, MUSTER_COMPANY } from "./fixtures.js";
 
 // --- Stub VIES server: answers by vatNumber ---
 let server: Server;
@@ -228,7 +228,7 @@ describe("check_vat_id output (§3.4)", () => {
     const r = await check_vat_id(db, { country: "de", uid: "de 123 456 789" }, withVies(ctx));
     expect(r).toEqual({
       uid: "DE123456789", format: "ok",
-      vies: { status: "valid", reason: null, checked_at: "2026-10-21T09:00:00.000Z", request_id: "REQ-1", name: "STUB NAME", address: "STUB ADDRESS" },
+      vies: { status: "valid", reason: null, checked_at: "2026-10-21", request_id: "REQ-1", name: "STUB NAME", address: "STUB ADDRESS" },
       duplicate: false, duplicate_of: null,
     });
   });
@@ -253,5 +253,40 @@ describe("check_vat_id output (§3.4)", () => {
     const calls: any[] = [];
     await check_vat_id(db, { country: "DE", uid: "DE123456789" }, withVies(ctx, stubVies({}, calls)));
     expect(calls[0].timeoutMs).toBe(4000);
+  });
+});
+
+describe("the VIES check date is the business's calendar date (company file timezone), not UTC", () => {
+  afterEach(() => vi.useRealTimers());
+  // Only Date is faked: the stub VIES server and the client's timeout keep real timers.
+  const at = (iso: string) => vi.useFakeTimers({ toFake: ["Date"], now: new Date(iso) });
+
+  it("00:30 in Vienna (23:30 UTC the day before): create_customer stores and returns the Vienna date", async () => {
+    ({ db, ctx, dataDir } = await freshLocalCtx("vies-day-vienna")); // MUSTER_COMPANY sets no timezone → the default
+    at("2026-12-10T23:30:00.000Z");
+    const c = await create_customer(db, { name: "Acme GmbH", address_lines: ["Ring 1", "1010 Wien"], country: "AT", uid: "ATU11111111" }, { ...ctx, vies: client() });
+    expect(c.vies).toMatchObject({ status: "valid", checked_at: "2026-12-11" });
+    expect((await get_customer(db, { id: c.id }, ctx)).vies!.checked_at).toBe("2026-12-11");
+  });
+
+  it("the card's check_vat_id shows the same date", async () => {
+    ({ db, ctx, dataDir } = await freshLocalCtx("vies-day-card"));
+    at("2026-12-10T23:30:00.000Z");
+    const r = await check_vat_id(db, { country: "AT", uid: "ATU11111111" }, { ...ctx, vies: client() });
+    expect(r.vies).toMatchObject({ status: "valid", checked_at: "2026-12-11" });
+  });
+
+  it("driven by the company file's timezone: 03:30 UTC is still the day before in New York", async () => {
+    ({ db, ctx, dataDir } = await freshLocalCtx("vies-day-ny", { ...MUSTER_COMPANY, timezone: "America/New_York" }));
+    at("2026-12-11T03:30:00.000Z");
+    const c = await create_customer(db, { name: "Acme GmbH", address_lines: ["Ring 1", "1010 Wien"], country: "AT", uid: "ATU11111111" }, { ...ctx, vies: client() });
+    expect(c.vies!.checked_at).toBe("2026-12-10");
+  });
+
+  it("a malformed VAT ID on the card (not sent to VIES) is dated the same way", async () => {
+    ({ db, ctx, dataDir } = await freshLocalCtx("vies-day-bad"));
+    at("2026-12-10T23:30:00.000Z");
+    const r = await check_vat_id(db, { country: "DE", uid: "ATU12345678" }, withVies(ctx, stubVies({})));
+    expect(r.vies).toMatchObject({ status: "not_checked", checked_at: "2026-12-11" });
   });
 });

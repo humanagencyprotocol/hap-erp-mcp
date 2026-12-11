@@ -443,7 +443,7 @@ export const create_invoice = locked(async function create_invoice(db: Db, args:
   const buffer = await renderInvoiceDocument(ctx.template, vars, issuedAt);
   const templateFingerprint = canonicalSha256(ctx.template);
 
-  const path = archivePath(ctx.dataDir, issuedAt.getFullYear(), prepared.number);
+  const path = archivePath(ctx.dataDir, issuedAt.getUTCFullYear(), prepared.number);
   const archived = { path, sha256: sha256Buffer(buffer) };
 
   // One transaction; the write-once archive file is its LAST step, and is
@@ -689,7 +689,7 @@ export const create_credit_note = locked(async function create_credit_note(db: D
 
   const buffer = await renderInvoiceDocument(ctx.template, vars, issuedAt);
   const templateFingerprint = canonicalSha256(ctx.template);
-  const path = archivePath(ctx.dataDir, issuedAt.getFullYear(), number);
+  const path = archivePath(ctx.dataDir, issuedAt.getUTCFullYear(), number);
   const archived = { path, sha256: sha256Buffer(buffer) };
 
   // As create_invoice: one transaction, the archive file its last step.
