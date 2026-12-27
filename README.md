@@ -1,6 +1,8 @@
 # HAP ERP MCP Server
 
-A generic ERP for AI agents, built as an [MCP](https://modelcontextprotocol.io) server and gated through the [Human Agency Protocol](https://humanagencyprotocol.org).
+An ERP connector for AI agents: quotes, orders, invoices and credit notes, plus customer and item data. Simulation mode uses test data. Live mode `local` keeps real business records on this computer.
+
+Built as an [MCP](https://modelcontextprotocol.io) server and gated through the [Human Agency Protocol](https://humanagencyprotocol.org).
 
 > **@humanagencyp/erp-mcp** — on npm (0.10.0)
 
@@ -17,14 +19,18 @@ The quote-to-order flow — the common subset of Microsoft Dynamics 365 Business
 - **Customers** — name, currency, credit limit, open balance, payment terms
 - **Quotes** — draft → sent → converted, with lines priced off the item catalog
 - **Orders** — created by converting a sent quote; reserves stock
+- **Invoices and credit notes** — an issued invoice is never changed or deleted; a
+  cancellation or correction is a credit note
 
-Every write is gated through the HAP `sales` profile (`hap-profiles/sales/0.1.profile.json`).
+Writes are gated through three HAP profiles: `sales` (quotes and orders),
+`invoicing` (invoices and credit notes) and `master-data` (creating and changing
+customers and items, live mode `local` only). See [HAP Profiles](#hap-profiles).
 
-### Out of scope for 0.1
+### Out of scope
 
-No invoices, delivery notes, payments, credit memos, or master-data changes
-(no creating/editing items or customers). This connector only drives the
-quote-to-order flow; billing and fulfillment stay in the source ERP.
+No delivery notes, payments or reminders. In simulation mode, items and
+customers come only from the loaded test data; they are not created or changed
+through tools.
 
 ---
 
@@ -64,6 +70,11 @@ DATABASE_URL=postgres://user:pass@host:5432/mydb node dist/index.js
 | `get_quote` | Get a quote with its lines and current `revision`; pass `revision` to read an older version's content instead |
 | `list_orders` | List orders, filter by customer |
 | `get_order` | Get an order with its lines |
+| `list_invoices` | List invoices, filter by customer or status |
+| `get_invoice` | Get an invoice with its lines, by ID or number |
+| `list_credit_notes` | List credit notes, filter by invoice or customer |
+| `get_credit_note` | Get a credit note with its lines |
+| `get_document` | Get an issued invoice or credit note as a PDF |
 
 ### Changes
 
@@ -73,8 +84,10 @@ DATABASE_URL=postgres://user:pass@host:5432/mydb node dist/index.js
 | `update_quote` | Update a draft quote (lines, discount, value, currency) — draft only, produces the next revision |
 | `send_quote` | Mark a draft quote sent (simulated — no email is actually sent) — draft → sent |
 | `convert_quote_to_order` | Convert a sent quote into a confirmed order, reserving stock — sent → order |
+| `create_invoice` | Issue an invoice, from an order's lines or from explicit lines (`invoicing` profile) |
+| `create_credit_note` | Issue a credit note against an issued invoice — the only way to cancel or correct one (`invoicing` profile) |
 
-Every change tool **requires** `value`, `discount_pct`, and `currency` in its call arguments.
+Every quote and order tool **requires** `value`, `discount_pct`, and `currency` in its call arguments.
 `send_quote` and `convert_quote_to_order` additionally **require** `revision` — the quote's
 current revision, from `create_quote`, `update_quote`, or `get_quote` — and are refused if the
 quote has moved on to a later one since that revision was read. See
@@ -89,6 +102,21 @@ quote has moved on to a later one since that revision was read. See
 | `clear_simulation` | Delete all test data so a new package can be loaded |
 
 These two are not part of the work the agent is tested on; see [Simulation mode](#simulation-mode).
+
+### Live mode `local`
+
+Live mode `local` has its own tool set. Where a tool has a simulation twin it keeps
+the twin's name and meaning; see
+[`docs/local-production-contract.md`](docs/local-production-contract.md).
+
+| Area | Tools |
+|------|-------|
+| Customers | `find_customers`, `get_customer`, `create_customer`, `update_customer`, `update_customer_tax_data`, `check_vat_id`, `preview_customer_change`, `check_customer_duplicates` |
+| Items | `list_items`, `get_item`, `create_item`, `update_item`, `update_item_price` |
+| Quotes | `list_quotes`, `get_quote`, `create_quote`, `update_quote`, `preview_quote` |
+| Invoices | `create_invoice`, `preview_invoice`, `create_credit_note`, `list_invoices`, `get_invoice`, `list_credit_notes`, `get_credit_note`, `get_document` |
+
+There are no orders and no simulation tools in this mode.
 
 ---
 
@@ -179,12 +207,23 @@ The connector has a switch, `ERP_MODE`:
 | Mode | What answers | Status |
 |---|---|---|
 | `simulation` (default) | the built-in simulated ERP (the database above) | available |
-| `live` | the company's real ERP | no adapter in 0.x — **every call is refused** with a clear message, nothing is read or changed |
+| `live` | a real system, through the adapter named in `ERP_LIVE_ADAPTER` | available with `ERP_LIVE_ADAPTER=local` (see below). Without an adapter **every call is refused** with a clear message, nothing is read or changed |
 
 The point: a three-week test runs on exactly this connector, its tools and its
 HAP profile. Only the system behind it is simulated, so the tickets issued during
 the test are the same tickets that will be issued live. Going live = switch the
 mode and connect the real system; mandates and agent setup stay as they are.
+
+**Live mode `local`.** Suveren's own invoicing on this computer: its own
+database, real company data, PDFs for invoices, credit notes and quotes, and
+no simulation tools. Settings:
+
+| Variable | Purpose |
+|---|---|
+| `ERP_LIVE_COMPANY_FILE` | Required. The company's own data (name, address, VAT ID, bank, VAT mode) |
+| `ERP_LOCAL_DATABASE_URL` | Database path; default `<HAP_DATA_DIR or ~/.hap>/erp-local.sqlite`, apart from the simulation's `erp.db` |
+| `ERP_INVOICE_TEMPLATE`, `ERP_QUOTE_TEMPLATE` | PDF templates; default the bundled ones |
+| `ERP_VIES`, `ERP_VIES_URL`, `ERP_VIES_TIMEOUT_MS` | Online EU VIES check of VAT IDs; `ERP_VIES=off` turns it off |
 
 **Company file.** `ERP_COMPANY_FILE=/path/to/company.json` seeds an empty
 database with the company's items, prices, stock and customers (invented but
@@ -240,16 +279,25 @@ refusal with the `ticket_id` of the ticket whose action did not happen.
 
 ---
 
-## HAP Profile
+## HAP Profiles
 
-This server is gated through the `sales` profile
-(`github.com/humanagencyprotocol/hap-profiles/sales@0.4`):
+This server is gated through three profiles from
+[hap-profiles](https://github.com/humanagencyprotocol/hap-profiles) (newest versions):
 
-- **Action types** — `quote`, `send`, `order`
+**`sales@0.4`** — quotes and orders
+- **Action types** — `quote`, `send`, `order`, `setup`
 - **Bounds** — `read_access`, `value_max`, `discount_max`, `order_value_daily_max`,
-  `quote_daily_max`, `send_daily_max`, `order_daily_max`
-- **Execution fields** — `value`, `discount_pct`, `currency` (all `source: "declared"`,
-  verified by this connector against the lines before the gateway ever sees them)
+  `quote_daily_max`, `send_daily_max`, `order_daily_max`, `setup_daily_max`
+- **Execution fields** — `value`, `discount_pct`, `currency` (all `source: "declared"`).
+  The gateway checks them against the bounds and gets the ticket first; this
+  connector then re-derives them from the lines and refuses a mismatch.
+
+**`invoicing@0.1`** — `create_invoice`, `create_credit_note` and the invoice reads
+- **Action types** — `invoice`, `credit`
+
+**`master-data@0.1`** — creating and changing customers and items (live mode `local`); every action is reviewed by a person
+- **Action types** — `customer_create`, `customer_update`, `customer_tax`, `customer_payment`,
+  `item_create`, `item_update`, `item_price`
 
 ---
 
