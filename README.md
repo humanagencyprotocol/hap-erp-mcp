@@ -2,7 +2,7 @@
 
 A generic ERP for AI agents, built as an [MCP](https://modelcontextprotocol.io) server and gated through the [Human Agency Protocol](https://humanagencyprotocol.org).
 
-> **@humanagencyp/erp-mcp** — on npm (0.10.0)
+> **@humanagencyp/erp-mcp** — on npm
 
 ---
 
@@ -18,13 +18,15 @@ The quote-to-order flow — the common subset of Microsoft Dynamics 365 Business
 - **Quotes** — draft → sent → converted, with lines priced off the item catalog
 - **Orders** — created by converting a sent quote; reserves stock
 
-Every write is gated through the HAP `sales` profile (`hap-profiles/sales/0.1.profile.json`).
+Every write in simulation mode is gated through the HAP `sales` profile.
 
-### Out of scope for 0.1
+### Simulation mode and the local adapter
 
-No invoices, delivery notes, payments, credit memos, or master-data changes
-(no creating/editing items or customers). This connector only drives the
-quote-to-order flow; billing and fulfillment stay in the source ERP.
+The list above is simulation mode (the default): the quote-to-order flow, with no
+invoices, credit notes or master-data changes. The local live adapter
+(`ERP_MODE=live`, `ERP_LIVE_ADAPTER=local`) is invoicing on this machine with the
+company's real data: it creates and changes items and customers, writes quotes,
+and issues invoices and credit notes. No delivery notes and no payments in either.
 
 ---
 
@@ -179,7 +181,7 @@ The connector has a switch, `ERP_MODE`:
 | Mode | What answers | Status |
 |---|---|---|
 | `simulation` (default) | the built-in simulated ERP (the database above) | available |
-| `live` | the company's real ERP | no adapter in 0.x — **every call is refused** with a clear message, nothing is read or changed |
+| `live` | a live adapter, named in `ERP_LIVE_ADAPTER` | `local` is the one adapter: invoicing on this machine, with its own database. Without an adapter **every call is refused** with a clear message, nothing is read or changed |
 
 The point: a three-week test runs on exactly this connector, its tools and its
 HAP profile. Only the system behind it is simulated, so the tickets issued during
